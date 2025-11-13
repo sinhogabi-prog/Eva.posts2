@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EVA posts</title>
+<style>
+body { font-family: Arial; margin:0; padding-bottom:70px; background:#0B0B1B; color:#fff; }
+header { background: linear-gradient(90deg,#9400D3,#00FF00); color:#fff; padding:12px; text-align:center; font-weight:bold; font-size:22px; text-shadow:1px 1px 4px #000; }
+.container { padding:10px; }
+.video-card, .art-card, .adult-card { background:#1B1B2B; padding:10px; margin-bottom:12px; border-radius:12px; box-shadow:0 0 10px #9400D3; border:2px solid #00FF00; }
+video, img { width:100%; border-radius:12px; border:2px solid #9400D3; }
+button { margin-top:6px; padding:6px 12px; border:none; border-radius:6px; background:#9400D3; color:#00FF00; font-weight:bold; cursor:pointer; transition:all 0.2s; }
+button:hover { background:#00FF00; color:#9400D3; transform:scale(1.05); }
+input, select { width:100%; padding:6px; margin:6px 0; border-radius:6px; border:1px solid #9400D3; background:#1B1B2B; color:#fff; }
+.comment { border-top:1px solid #333; padding-top:4px; margin-top:4px; }
+.bottom-nav { position:fixed; bottom:0; left:0; width:100%; height:60px; background:#1B1B2B; border-top:2px solid #9400D3; display:flex; justify-content:space-around; align-items:center; box-shadow:0 -2px 10px #9400D3; }
+.bottom-nav button { background:none; color:#00FF00; font-weight:bold; font-size:15px; border:none; cursor:pointer; }
+.bottom-nav button.active { color:#9400D3; text-shadow:1px 1px 5px #00FF00; }
+img.profile { width:80px; height:80px; border-radius:50%; border:2px solid #9400D3; margin-bottom:6px; object-fit:cover; }
+.like-btn { margin-left:10px; background:#00FF00; color:#9400D3; }
+</style>
+</head>
+<body>
+
+<header>EVA POSTS</header>
+<div class="container" id="mainContainer"></div>
+
+<div class="bottom-nav">
+    <button id="btnSearch">Pesquisa</button>
+    <button id="btnSubs">Inscrições</button>
+    <button id="btnAdult">Adultos</button>
+    <button id="btnAccount">Contas</button>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function(){
+const ADULT_PASSWORD = "39684533";
+const MAX_VIDEO_SIZE = 6 * 1024 * 1024 * 1024; // 6GB
+
+const container = document.getElementById("mainContainer");
+const btnSearch = document.getElementById("btnSearch");
+const btnSubs = document.getElementById("btnSubs");
+const btnAdult = document.getElementById("btnAdult");
+const btnAccount = document.getElementById("btnAccount");
+
+// ----------- PERFIL -----------
+function getProfile() { return JSON.parse(localStorage.getItem("userProfile") || JSON.stringify({ age: null, name:"", nickname:"", gender:"", avatar:"", adult:false })); }
+function saveProfile(p) { localStorage.setItem("userProfile", JSON.stringify(p)); }
+
+// ----------- VÍDEOS -----------
+function getVideos() { return JSON.parse(localStorage.getItem("videos")||"[]"); }
+function saveVideos(v) { localStorage.setItem("videos", JSON.stringify(v)); }
+
+// ----------- UTILIDADES -----------
+function setActive(btn){ [btnSearch,btnSubs,btnAdult,btnAccount].forEach(b=>b.classList.remove("active")); btn.classList.add("active"); }
+
+// ----------- INSCRIÇÕES -----------
+function showSubscriptions(){
+    setActive(btnSubs);
+    container.innerHTML = `
+        <h2>Inscrições</h2>
+        <button id="btnPostArt">Postar Artes</button>
+        <div id="postSection"></div>
+        <div id="videoList"></div>`;
+    document.getElementById("btnPostArt").addEventListener("click",()=>showPostForm("art"));
+    renderVideoList();
+}
+
+function showPostForm(type, adult=false){
+    const postSection = adult ? document.getElementById("postSectionAdult") : document.getElementById("postSection");
+    postSection.innerHTML = `<h3>Postar ${type=="video"?"Vídeo":"Arte"} ${adult?"+18":""}</h3>
+        <input type="text" id="titleInput" placeholder="Título">
+        <input type="file" id="fileInput" accept="${type=="video"?"video/*":"image/*"}">
+        <button id="btnPostContent">Postar</button>`;
+    document.getElementById("btnPostContent").addEventListener("click",()=>{
+        const title=document.getElementById("titleInput").value;
+        const file=document.getElementById("fileInput").files[0];
+        if(!title || !file){ alert("Preencha todos os campos."); return; }
+        if(type=="video" && file.size>MAX_VIDEO_SIZE){ alert("O vídeo excede o limite de 6GB."); return; }
+        const reader = new FileReader();
+        reader.onload = function(e){
+            const videos = getVideos();
+            const profile = getProfile();
+            videos.push({ title:title, url:e.target.result, comments:[], subscribers:0, likes:0, type:type, author:profile.nickname || "Desconhecido", adult:adult });
+            saveVideos(videos);
+            adult ? renderAdultVideos() : renderVideoList();
+            postSection.innerHTML="";
+        }
+        reader.readAsDataURL(file);
+    });
+}
+
+// ----------- FUNÇÃO GLOBAL DE EXCLUSÃO -----------
+function deleteVideoByIndex(index){
+    const allVideos = getVideos();
+    if(index < 0 || index >= allVideos.length) return;
+    if(confirm("Tem certeza que deseja excluir este conteúdo?")){
+        allVideos.splice(index, 1);
+        saveVideos(allVideos);
+        alert("Conteúdo excluído com sucesso!");
+        if(document.getElementById("userVideosList")) renderUserVideos();
+        if(document.getElementById("adultVideoList")) renderAdultVideos();
+        if(document.getElementById("videoList")) renderVideoList();
+    }
+}
+
+// ----------- RENDER LISTAS -----------
+function renderVideoList(search=""){
+    const videoList = document.getElementById("videoList");
+    if(!videoList) return;
+    videoList.innerHTML="";
+    const profile=getProfile();
+    const videos = getVideos().filter(v=>{
+        if(search && !v.title.toLowerCase().includes(search.toLowerCase())) return false;
+        if(profile.age<18 && v.adult) return false;
+        return true;
+    });
+    videos.forEach((v,index)=>{
+        const card=document.createElement("div");
+        card.className=v.type=="video"?"video-card":"art-card";
+        card.innerHTML=`<h3>${v.title}</h3>${v.type=="video"?`<video src="${v.url}" controls></video>`:`<img src="${v.url}">`}
+            <p>Autor: ${v.author}</p>
+            <p>Likes: <span id="likes${index}">${v.likes||0}</span>
+            <button class="like-btn" data-index="${index}">Curtir</button></p>
+            ${profile.nickname===v.author?`<button class="btnDelete" data-index="${index}">Excluir</button>`:""}
+            <div class="comment-section">
+                <h4>Comentários</h4>
+                <div id="comments${index}">${v.comments.map(c=>`<div class="comment">${c}</div>`).join("")}</div>
+                <input type="text" class="commentInput" data-index="${index}" placeholder="Escreva um comentário">
+                <button class="btnComment" data-index="${index}">Comentar</button>
+            </div>`;
+        videoList.appendChild(card);
+    });
+    attachVideoEvents();
+    document.querySelectorAll(".btnDelete").forEach(btn=>{
+        btn.addEventListener("click", ()=>deleteVideoByIndex(parseInt(btn.dataset.index)));
+    });
+}
+
+// ----------- CONTAS -----------
+function showAccount(){
+    setActive(btnAccount);
+    const profile = getProfile();
+    container.innerHTML = `
+        <h2>Conta</h2>
+        <div style="text-align:center;">
+            <img class="profile" id="avatarPreview" src="${profile.avatar || 'https://via.placeholder.com/80'}">
+        </div>
+        <label>Escolher foto:</label>
+        <input type="file" id="avatarInput" accept="image/*">
+        <label>Nome:</label><input type="text" id="nameInput" value="${profile.name}">
+        <label>Apelido:</label><input type="text" id="nicknameInput" value="${profile.nickname}">
+        <label>Gênero:</label>
+        <select id="genderSelect">
+            <option value="" ${profile.gender==""?"selected":""}>Não definido</option>
+            <option value="Masculino" ${profile.gender=="Masculino"?"selected":""}>Masculino</option>
+            <option value="Feminino" ${profile.gender=="Feminino"?"selected":""}>Feminino</option>
+            <option value="Outro" ${profile.gender=="Outro"?"selected":""}>Outro</option>
+        </select>
+        <label>Idade:</label>
+        <select id="ageSelect">${Array.from({length:121},(_,i)=>`<option value="${i}" ${profile.age==i?'selected':''}>${i}</option>`).join("")}</select>
+        <button id="saveProfileBtn">Salvar Perfil</button>
+        <h3>Meus Vídeos</h3>
+        <div id="userVideosList"></div>
+    `;
+
+    const avatarInput=document.getElementById("avatarInput");
+    const avatarPreview=document.getElementById("avatarPreview");
+    avatarInput.addEventListener("change", function(){
+        const file=avatarInput.files[0];
+        if(file){
+            const reader=new FileReader();
+            reader.onload=function(e){ avatarPreview.src=e.target.result; }
+            reader.readAsDataURL(file);
+        }
+    });
+
+    document.getElementById("saveProfileBtn").addEventListener("click", ()=>{
+        saveProfile({
+            avatar: avatarPreview.src,
+            name: document.getElementById("nameInput").value,
+            nickname: document.getElementById("nicknameInput").value,
+            gender: document.getElementById("genderSelect").value,
+            age: parseInt(document.getElementById("ageSelect").value)
+        });
+        alert("Perfil salvo com sucesso!");
+        renderUserVideos();
+    });
+
+    renderUserVideos();
+}
+
+function renderUserVideos(){
+    const list = document.getElementById("userVideosList");
+    const profile = getProfile();
+    const allVideos = getVideos();
+    const userVideos = allVideos.map((v,i)=>({...v,realIndex:i})).filter(v=>v.author===profile.nickname);
+    list.innerHTML="";
+    if(userVideos.length===0){ list.innerHTML="<p>Nenhum vídeo postado ainda.</p>"; return; }
+    userVideos.forEach(v=>{
+        const card=document.createElement("div");
+        card.className=v.type=="video"?"video-card":"art-card";
+        card.innerHTML=`<h4>${v.title}</h4>${v.type=="video"?`<video src="${v.url}" controls></video>`:`<img src="${v.url}">`}
+        <button class="btnDelete" data-index="${v.realIndex}">Excluir</button>`;
+        list.appendChild(card);
+    });
+    document.querySelectorAll(".btnDelete").forEach(btn=>{
+        btn.addEventListener("click", ()=>deleteVideoByIndex(parseInt(btn.dataset.index)));
+    });
+}
+
+// ----------- ÁREA ADULTA +18 -----------
+function showAdultArea(){
+    const profile = getProfile();
+    const inputPassword = prompt("Digite a senha para acessar a área +18:");
+    if(inputPassword !== ADULT_PASSWORD){ alert("Senha incorreta!"); return; }
+    profile.adult = true;
+    saveProfile(profile);
+    setActive(btnAdult);
+    container.innerHTML = `
+        <h2>Área Adulto +18</h2>
+        <button id="btnPostAdultVideo">Postar Vídeo +18</button>
+        <button id="btnPostAdultArt">Postar Arte +18</button>
+        <div id="postSectionAdult"></div>
+        <div id="adultVideoList"></div>`;
+    
+    document.getElementById("btnPostAdultVideo").addEventListener("click",()=>showPostForm("video", true));
+    document.getElementById("btnPostAdultArt").addEventListener("click",()=>showPostForm("art", true));
+    renderAdultVideos();
+}
+
+function renderAdultVideos(){
+    const list = document.getElementById("adultVideoList");
+    if(!list) return;
+    list.innerHTML="";
+    const profile = getProfile();
+    const videos = getVideos().map((v,i)=>({...v,realIndex:i})).filter(v=>v.adult && profile.adult);
+    videos.forEach(v=>{
+        const card=document.createElement("div");
+        card.className="adult-card";
+        card.innerHTML=`<h3>${v.title}</h3>${v.type=="video"?`<video src="${v.url}" controls></video>`:`<img src="${v.url}">`}
+        <p>Autor: ${v.author}</p>
+        <p>Likes: <span id="likesAdult${v.realIndex}">${v.likes||0}</span>
+        <button class="like-btn" data-index="${v.realIndex}" data-adult="true">Curtir</button></p>
+        ${profile.nickname===v.author?`<button class="btnDelete" data-index="${v.realIndex}">Excluir</button>`:""}`;
+        list.appendChild(card);
+    });
+    document.querySelectorAll(".btnDelete").forEach(btn=>{
+        btn.addEventListener("click", ()=>deleteVideoByIndex(parseInt(btn.dataset.index)));
+    });
+}
+
+// ----------- EVENTOS -----------
+function attachVideoEvents(){
+    const videos=getVideos();
+    document.querySelectorAll(".like-btn").forEach(btn=>{
+        btn.addEventListener("click", ()=>{
+            const idx=parseInt(btn.dataset.index);
+            videos[idx].likes=(videos[idx].likes||0)+1;
+            saveVideos(videos);
+            const likeEl=document.getElementById("likes"+idx)||document.getElementById("likesAdult"+idx);
+            if(likeEl) likeEl.innerText=videos[idx].likes;
+        });
+    });
+    document.querySelectorAll(".btnComment").forEach(btn=>{
+        btn.addEventListener("click", ()=>{
+            const idx=parseInt(btn.dataset.index);
+            const input=document.querySelector(`.commentInput[data-index='${idx}']`);
+            const val=input.value.trim();
+            if(!val) return;
+            videos[idx].comments.push(val);
+            saveVideos(videos);
+            document.getElementById("comments"+idx).innerHTML=videos[idx].comments.map(c=>`<div class="comment">${c}</div>`).join("");
+            input.value="";
+        });
+    });
+}
+
+// ----------- PESQUISA -----------
+function showSearch(){
+    setActive(btnSearch);
+    container.innerHTML=`<h2>Pesquisa</h2>
+    <input type="text" id="searchInput" placeholder="Pesquisar título...">
+    <div id="searchResults"></div>`;
+    document.getElementById("searchInput").addEventListener("input", function(){
+        const val=this.value.toLowerCase();
+        const results=getVideos().filter(v=>v.title.toLowerCase().includes(val));
+        const profile=getProfile();
+        const sr=document.getElementById("searchResults");
+        sr.innerHTML="";
+        results.forEach(v=>{
+            if(profile.age<18 && v.adult) return;
+            const card=document.createElement("div");
+            card.className=v.type=="video"?"video-card":"art-card";
+            card.innerHTML=`<h3>${v.title}</h3>${v.type=="video"?`<video src="${v.url}" controls></video>`:`<img src="${v.url}">`}<p>Autor: ${v.author}</p>`;
+            sr.appendChild(card);
+        });
+    });
+}
+
+// ----------- BOTÕES -------
+btnSearch.addEventListener("click", showSearch);
+btnSubs.addEventListener("click", showSubscriptions);
+btnAdult.addEventListener("click", showAdultArea);
+btnAccount.addEventListener("click", showAccount);
+
+// Mostrar pesquisa por padrão
+showSearch();
+
+});
+</script>
+</body>
+</html>
